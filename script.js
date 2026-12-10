@@ -1,16 +1,17 @@
 const CONFIG = {
-  sheetEndpoint: "https://script.google.com/macros/s/AKfycbzPVyG1MaUqUnl-pYvBzTlyYeu4X5tls0W0Z-OxHYW_-_Oj_rEq5QcMKLc_u4ZAvO5Y/exec",
+  web3FormsEndpoint: "https://api.web3forms.com/submit",
+  web3FormsAccessKey: "ce0367dc-3f25-40db-b756-c81b51c34123",
   redirectUrl: "https://go.planner5d.com/click?pid=2531&offer_id=43&sub1=yourclickid&sub2=your_sub_pub_id&sub3=any_side_info",
   redirectCountdownSeconds: 5,
   fillPollIntervalMs: 250,
   fillPollTicks: 20,
   storageKey: "email_site_signups",
-  sheetTimeoutMs: 6000,
+  submitTimeoutMs: 6000,
   googleClientId: "",
   dnsEndpoint: "https://cloudflare-dns.com/dns-query",
   dnsTimeoutMs: 3000,
-  // Disposable/spam domain lookup, resolved by Apps Script. The browser never
-  // downloads the 3.2MB list itself; it only asks for one verdict.
+  // Disposable/spam domain lookup. The browser never downloads the full list;
+  // it only asks for one verdict.
   validateTimeoutMs: 4000,
 };
 
@@ -588,26 +589,37 @@ function setBusyState(isSending) {
   clearRedirectButton();
 }
 
-// Apps Script web apps send no CORS headers, so the request has to be
-// no-cors. That means we get an opaque response and can only tell success from
-// a network-level failure, never from an error the script itself raised.
-async function postToSheet(payload) {
+// Web3Forms accepts JSON from a static site and returns a readable success
+// response, so failed submissions stay on the page instead of redirecting.
+async function postToCollector(payload) {
   for (let attempt = 1; attempt <= 3; attempt++) {
     const ctrl =
       typeof AbortController !== "undefined" ? new AbortController() : null;
     // Without this a request that never settles blocks the caller forever.
     const timer = ctrl
-      ? setTimeout(() => ctrl.abort(), CONFIG.sheetTimeoutMs)
+      ? setTimeout(() => ctrl.abort(), CONFIG.submitTimeoutMs)
       : null;
 
     try {
-      await fetch(CONFIG.sheetEndpoint, {
+      const response = await fetch(CONFIG.web3FormsEndpoint, {
         method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify(payload),
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          access_key: CONFIG.web3FormsAccessKey,
+          subject: "New Interior AI Design signup",
+          from_name: "Interior AI Design website",
+          ...payload,
+        }),
         signal: ctrl ? ctrl.signal : undefined,
       });
+      if (!response.ok) throw new Error("collector HTTP " + response.status);
+      const result = await response.json();
+      if (!result || result.success !== true) {
+        throw new Error((result && result.message) || "collector rejected submission");
+      }
       return true;
     } catch (err) {
       if (attempt === 3) return false;
@@ -622,7 +634,7 @@ async function postToSheet(payload) {
 // `reason` records why an address looked suspicious, so the sheet shows the
 // verdict instead of leaving you to guess after the fact.
 async function saveToSheet(email, valid, reason) {
-  return postToSheet({
+  return postToCollector({
     type: "signup",
     email,
     valid: !!valid,
