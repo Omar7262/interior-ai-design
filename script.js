@@ -242,54 +242,10 @@ function localEmailProblem(email) {
 
 const remoteVerdictCache = new Map();
 
-// Asks Apps Script whether the domain is on the disposable/spam list. The list
-// itself (125k+ domains) stays on the server, so this moves one boolean, not
-// megabytes, and the visitor's address is never handed to a third party.
-//
-// Fails open on purpose: a timeout or a server error means "no opinion", not
-// "reject", so a flaky network can never cost a genuine signup.
+// Web3Forms is the collector now, so remote disposable-domain validation is
+// disabled. Local checks still catch common typos and known disposable domains.
 async function remoteDomainProblem(email) {
-  const domain = domainOf(email);
-  if (!domain) return null;
-
-  if (remoteVerdictCache.has(domain)) {
-    return remoteVerdictCache.get(domain);
-  }
-
-  const url =
-    CONFIG.sheetEndpoint +
-    "?action=validate&domain=" +
-    encodeURIComponent(domain) +
-    "&v=" +
-    encodeURIComponent(String(Date.now()));
-
-  const ctrl =
-    typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timer = ctrl
-    ? setTimeout(() => ctrl.abort(), CONFIG.validateTimeoutMs)
-    : null;
-
-  try {
-    const res = await fetch(url, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      signal: ctrl ? ctrl.signal : undefined,
-    });
-    if (!res || !res.ok) return null;
-
-    const data = await res.json();
-    if (!data || typeof data.disposable !== "boolean") return null;
-
-    const problem = data.disposable ? { reason: "disposable", domain } : null;
-    remoteVerdictCache.set(domain, problem);
-    return problem;
-  } catch (err) {
-    // Blocked by CORS, offline, or the script is unreachable. Stay silent so
-    // the visitor is not punished for our infrastructure being down.
-    return null;
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+  return null;
 }
 
 // Runs after the instant local checks, so the one-click typo fix is always
